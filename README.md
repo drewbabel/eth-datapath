@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/drewbabel/eth-datapath/actions/workflows/ci.yml/badge.svg)](https://github.com/drewbabel/eth-datapath/actions/workflows/ci.yml)
 
-A 2-port cut-through gigabit Ethernet switching datapath in SystemVerilog on a Digilent Nexys Video FPGA, with:
+A 2-port cut-through gigabit Ethernet switching datapath on a Digilent Nexys Video FPGA, with:
 
 - A destination-address classifier that reaches a verdict on a frame's first 6 bytes.
 - Virtual output queues of 2048 bytes per destination on each ingress port that admit only whole frames.
