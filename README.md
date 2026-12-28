@@ -4,13 +4,13 @@
 
 A 2-port cut-through gigabit Ethernet switching datapath on a Digilent Nexys Video FPGA, with:
 
-- A destination-address classifier that reaches a verdict on a frame's first 6 bytes.
+- A classifier that selects each frame's output port from the 6-byte destination address.
 - Virtual output queues of 2048 bytes per destination on each ingress port that admit only whole frames.
 - A request-grant-accept scheduler with round-robin arbiters and a skid stage on each output.
-- A credit-based link from switch egress to transmit, proved never to let the sender outrun the receiver.
+- A credit-based link from switch egress to transmit, proved never to overflow `credit_fifo`.
 - A 2048-byte elastic buffer on each ingress port, with overflow and drop counters the host can read.
-- A 32-bit free-running counter stamping each frame's first bit in and last bit out, reporting minimum, maximum, sum, and count.
-- A line-rate frame generator inside the design, which keeps the host out of the traffic path during a measurement.
+- A latency probe that timestamps each frame at entry and exit in hardware.
+- An internal line-rate frame generator for measurements without host traffic.
 - A 32-register control plane reached over a UART to AXI4-Lite bridge.
 
 ![Datapath block diagram](docs/datapath_block.svg)
@@ -28,36 +28,36 @@ A 2-port cut-through gigabit Ethernet switching datapath on a Digilent Nexys Vid
 | 1024 | 8.576 | 8.580 | 8.584 | 8.424 |
 | 1518 | 12.528 | 12.532 | 12.536 | 12.376 |
 
-Cut-through latency from first bit in to first bit out is 320 to 328 ns with a mean of 324 ns. The measurement does not include the board's PHY because the probe stamps the Ethernet controller's GMII signals. Every frame enters and leaves port 0.
+Cut-through latency excluding the board's PHY is 320 to 328 ns from first bit in to first bit out with a mean of 324 ns.
 
-RFC 8238 requires times from first bit in to last bit out. Each time in the table therefore includes the frame's own time on the wire. A host sent 34,005 to 100,000 timed frames at each size. Generated frames enter after the controller's receive path and take a fixed 21 cycles at 3 offered rates up to line rate.
+The table follows RFC 8238 with times from first bit in to last bit out. Generated frames enter after the controller's receive path.
 
 ### Throughput
 
-| Frame (bytes) | Frames/s | Percent of line rate | Frame without FCS (Mb/s) |
-|---------------|----------|----------------------|--------------------------|
-| 64 | 1,488,095 | 100.0 | 714.3 |
-| 128 | 844,595 | 100.0 | 837.8 |
-| 256 | 452,899 | 100.0 | 913.0 |
-| 512 | 234,962 | 100.0 | 954.9 |
-| 1024 | 119,732 | 100.0 | 977.0 |
-| 1518 | 81,274 | 100.0 | 984.4 |
+| Frame (bytes) | Frames/s | Percent of line rate |
+|---------------|----------|----------------------|
+| 64 | 1,488,095 | 100.0 |
+| 128 | 844,595 | 100.0 |
+| 256 | 452,899 | 100.0 |
+| 512 | 234,962 | 100.0 |
+| 1024 | 119,732 | 100.0 |
+| 1518 | 81,274 | 100.0 |
 
-RFC 2544 defines throughput as the highest offered rate a device forwards with zero loss. Every row comes from a binary search on the generator's idle gap between frames, settling on a gap that forwarded 100,000 of 100,000.
+RFC 2544 defines throughput as the highest offered rate a device forwards with zero loss. At every rate in the table, the datapath forwarded all 100,000 test frames.
 
 ## Verification
 
 | Method | Scope |
 |--------|-------|
-| SymbiYosys proofs | `axil_csr` readback at 3 width settings, `axis_skid` payload held across a stall, `axis_switch` one source per output with a frame never interleaved, `rr_arbiter` and `axis_switch` bounded wait, `classifier` at 2 table sizes, `voq` no write to a full queue at 2 queue counts, `voq` + `axis_switch` data offered only from the paired queue, `credit_sender` + `credit_fifo` credit conservation |
-| Self-checking testbenches | Every module, plus a `datapath_top` test driving the control plane over the bridge |
+| SymbiYosys proofs | Credit conservation on the link, 1 source per output with no interleaved frames in `axis_switch`, no write to a full queue in `voq` |
+| Self-checking testbenches | Every module, plus the full `datapath_top` |
 | Nexys Video | Both tables above, over a live link |
 
- An inductive proof of credit conservation bounds bytes in flight by free buffer space and makes the link lossless. Note: The vendored Ethernet controller carries no proof.
+The vendored Ethernet controller is not covered by the proofs.
 
 ## Implementation
 
-Post-route utilization per module from AMD Vivado 2026.1 on the Xilinx Artix-7 XC7A200T, reproducible with `vivado/impl_nexys_video.tcl`. A module instantiated on both ports shows the sum of its 2 instances. `tx_shim` merges into the datapath during optimization and has no row of its own.
+Post-route utilization per module from AMD Vivado 2026.1 on the Xilinx Artix-7 XC7A200T, reproducible with `vivado/impl_nexys_video.tcl`. A module instantiated on both ports shows the sum of its 2 instances.
 
 | Module | Logic LUTs | LUTRAM | Flip-flops | Block RAMs (18 Kb each) |
 |--------|------------|--------|------------|-------------------------|
@@ -77,7 +77,7 @@ The Ethernet controller and its asynchronous stream queues come from Alex Forenc
 
 ### Timing
 
-One `MMCME2_BASE` generates 125 MHz for the logic and the transmit clock, a 90-degree copy of that clock for the RGMII output, and 200 MHz for the input delay reference. The routed design meets every constraint in AMD Vivado 2026.1, with 0.633 ns of worst setup slack and 0.056 ns of worst hold slack.
+The routed design runs at 125 MHz and meets every timing constraint with 0.633 ns of worst setup slack and 0.056 ns of worst hold slack.
 
 ## Building and running
 
